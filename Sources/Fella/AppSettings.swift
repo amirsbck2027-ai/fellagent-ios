@@ -4,12 +4,13 @@ import SwiftUI
 @MainActor
 final class AppSettings: ObservableObject {
     static let defaultServerURL = "https://fella.amirs3486j.workers.dev"
+    static let faceIDLockKey = "fella.faceIDLock"
 
     @AppStorage("fella.serverURL") var serverURLString: String = AppSettings.defaultServerURL {
         didSet { objectWillChange.send() }
     }
 
-    @AppStorage("fella.faceIDLock") var faceIDLockEnabled: Bool = false {
+    @AppStorage(AppSettings.faceIDLockKey) var faceIDLockEnabled: Bool = false {
         didSet { objectWillChange.send() }
     }
 
@@ -26,14 +27,19 @@ final class AppSettings: ObservableObject {
     }
 
     var baseURL: URL {
-        let trimmed = serverURLString.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let url = URL(string: trimmed),
-           let scheme = url.scheme?.lowercased(),
-           (scheme == "https" || scheme == "http"),
-           url.host != nil {
-            return url
-        }
-        return URL(string: Self.defaultServerURL)!
+        Self.serverURL(from: serverURLString) ?? URL(string: Self.defaultServerURL)!
+    }
+
+    /// iOS blocks plain http, and the sign-in cookie needs https anyway.
+    static func serverURL(from text: String) -> URL? {
+        guard let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty else { return nil }
+        var origin = URLComponents()
+        origin.scheme = "https"
+        origin.host = host
+        origin.port = parts.port
+        return origin.url
     }
 
     var allowedHost: String? {

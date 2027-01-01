@@ -2,49 +2,51 @@
 
 Native iOS shell for [Fella](https://github.com/amirsbck2027-ai/fellagent) built with SwiftUI + [xtool](https://github.com/xtool-org/xtool) so you can keep Fella on your iPhone for **$0** without a MacBook and without modifying the existing web app codebase.
 
+## How it works
+
+GitHub's free macOS runner does the part that needs a Mac: `xtool` builds the SwiftPM project into an unsigned `Fella.ipa`, runs a simulator check, and publishes the file under **Releases**. SideStore then signs it on your iPhone with your own free Apple ID.
+
 ## What's inside
 
-- **Always in sync with your live web app** — loads `https://fella.amirs3486j.workers.dev` (configurable in native iOS settings).
-- **Native iOS haptics** — bridges `navigator.vibrate()` (which Safari ignores) to iOS `UIImpactFeedbackGenerator`.
-- **Home Screen badge count** — bridges `navigator.setAppBadge()` to iOS app icon badges.
-- **Native Face ID / Touch ID / Passcode lock** — optional local app lock on open/resume.
-- **Voice calls & camera ready** — configured `AVAudioSession` (play-and-record, default-to-speaker, background audio), auto-granted media capture permissions for Fella's origin, plus camera, photo library, and location permissions for *Snap a shop*.
-- **In-app Safari** — external links open cleanly in `SFSafariViewController` while Fella stays inside the app.
-- **Deep links** — supports `fella://ask`, `fella://inbox`, `fella://sites`, `fella://snap`, `fella://talk`, and `fella://ios-settings`.
-- **Shake for iOS Settings** — shake your iPhone anytime to change the server URL, toggle Face ID lock / haptics, or clear cache.
+- **Your live web app**, from `https://fella.amirs3486j.workers.dev`. Web changes show up without a new build.
+- **Opens at once, and offline**: the web app's service worker runs, because its address is listed in `WKAppBoundDomains`. If the address ever changes, change it there and in `AppSettings.swift`.
+- **Face ID lock** that also covers open sheets and the app switcher picture.
+- **Haptics and an icon badge**, which the web app already asks for.
+- **Files and photos** open in Quick Look, where they can be saved or shared.
+- **WhatsApp and Telegram links** open in those apps. Other links open in an in-app Safari sheet.
+- **Calls** keep the screen on.
+- **Deep links**: `fella://` plus any page, such as `fella://ask`, `fella://inbox`, `fella://sites`, `fella://snap` or `fella://talk`. `fella://ios-settings`, or a shake, opens the app's own settings.
 
-> **Note on free Apple IDs:** Apple does not allow APNs push notifications inside free-account sideloaded apps. Keep using Fella's Telegram alerts/calls for background notifications.
+## What a free Apple ID can't do
 
----
+- **Push notifications.** Use Fella's Telegram alerts. The badge updates while the app is open.
+- **Passkeys.** Sign in with the owner key. The app stays signed in, and the Face ID lock protects it.
+- **Last longer than 7 days without a refresh.** SideStore does the refresh on the phone.
+- **More than 3 sideloaded apps at once.** SideStore is one of them.
 
-## Install on your iPhone (No Mac, $0)
+## Install
 
-### 1. Download `Fella.ipa`
-Open **Releases → Latest** on this repository in Safari on your iPhone and download **`Fella.ipa`**.
+You need the PC and a cable once.
 
-### 2. Install via SideStore
-1. Set up [SideStore](https://sidestore.io) on your iPhone (one-time setup from Windows/Linux using a free Apple ID + LocalDevVPN/StosVPN).
-2. In the **Files** app (or Safari Downloads), tap **`Fella.ipa` → Share → SideStore** (or tap `+` inside SideStore and pick `Fella.ipa`).
-3. On first launch, go to **Settings → General → VPN & Device Management → [Your Apple ID] → Trust**.
-4. Open **Fella** and sign in with your Owner Key (your session cookie stays saved).
+1. On the PC, install [iTunes from Apple](https://www.apple.com/itunes/download/win64) and [iloader](https://github.com/nab138/iloader/releases/latest).
+2. Plug in the iPhone and tap **Trust**. In iloader, sign in with your Apple ID, pick the iPhone, and choose **Install SideStore (Stable)**.
+3. On the iPhone, trust your Apple ID in **Settings > General > VPN & Device Management**, then turn on **Settings > Privacy & Security > Developer Mode**.
+4. Follow [SideStore's own steps](https://docs.sidestore.io/docs/installation/install) for its VPN, and sign in to SideStore.
+5. In SideStore, add this source, then install Fella from it:
 
-### 3. Keep it "forever" (Auto-Refresh Shortcut)
-Free Apple ID certificates expire every 7 days. To keep Fella alive automatically without touching a computer:
-1. Open the Apple **Shortcuts** app → **Automation** tab → **`+`** → **Time of Day** (e.g., daily at 6:00 AM, **Run Immediately**).
-2. Add actions:
-   - Connect your SideStore local VPN (**LocalDevVPN** / **StosVPN**)
-   - **SideStore → Refresh All Apps**
-   - Disconnect the local VPN
-3. As long as your iPhone is on Wi-Fi at least once every 7 days, Fella stays signed indefinitely.
+   ```
+   https://github.com/amirsbck2027-ai/fellagent-ios/releases/latest/download/apps.json
+   ```
 
----
+New versions then appear in SideStore as updates.
 
-## Build locally with `xtool` (Linux / Windows WSL / macOS)
+To refresh without thinking about it, make a daily automation in **Shortcuts** that turns on the SideStore VPN and runs SideStore's **Refresh All Apps**. The phone has to be on Wi-Fi.
+
+## Build on your own machine
+
+On Linux or WSL this needs Swift, `usbmuxd` and a downloaded `Xcode.xip`. See [xtool's guide](https://github.com/xtool-org/xtool/blob/main/Documentation/xtool.docc/Installation-Linux.md).
 
 ```bash
-# Build & install directly to a connected iPhone over USB
-xtool dev
-
-# Or build an unsigned .ipa only
-xtool dev build -c release --ipa
+xtool dev                          # build, sign and install over USB
+xtool dev build -c release --ipa   # unsigned .ipa only
 ```
