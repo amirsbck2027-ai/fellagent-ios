@@ -48,6 +48,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Start a simulator
+        run: bash .github/scripts/smoke.sh boot
+
       - name: Install xtool
         run: brew install xtool-org/tap/xtool
 
