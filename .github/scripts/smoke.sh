@@ -14,8 +14,11 @@ print(found[-1])' > shots/device.txt
   # Answers "Open in Fella?" in advance, because nobody is there to tap it.
   PREFS="$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data/Library/Preferences"
   mkdir -p "$PREFS"
-  /usr/libexec/PlistBuddy -c "Add :com.apple.CoreSimulator.CoreSimulatorBridge--\>fella string $ID" \
-    "$PREFS/com.apple.launchservices.schemeapproval.plist"
+  python3 -c '
+import plistlib, sys
+with open(sys.argv[1], "wb") as f:
+    plistlib.dump({"com.apple.CoreSimulator.CoreSimulatorBridge-->fella": sys.argv[2]}, f)' \
+    "$PREFS/com.apple.launchservices.schemeapproval.plist" "$ID"
   xcrun simctl boot "$DEVICE"
   exit
 fi
