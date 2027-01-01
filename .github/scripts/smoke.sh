@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the simulator build for real: cold start, service worker, deep link, and the app lock.
+# Runs the simulator build for real: cold start, service worker, the app lock, and a deep link.
 # `smoke.sh boot` only starts a simulator, which takes minutes, so the build can run meanwhile.
 set -euo pipefail
 ID=ai.amirsbck.fella
@@ -10,7 +10,13 @@ if [ "${1:-}" = boot ]; then
 import json, sys
 found = [d["udid"] for r, l in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in l if d["name"].startswith("iPhone")]
 print(found[-1])' > shots/device.txt
-  xcrun simctl boot "$(cat shots/device.txt)"
+  DEVICE=$(cat shots/device.txt)
+  # Answers "Open in Fella?" in advance, because nobody is there to tap it.
+  PREFS="$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data/Library/Preferences"
+  mkdir -p "$PREFS"
+  /usr/libexec/PlistBuddy -c "Add :com.apple.CoreSimulator.CoreSimulatorBridge--\>fella string $ID" \
+    "$PREFS/com.apple.launchservices.schemeapproval.plist"
+  xcrun simctl boot "$DEVICE"
   exit
 fi
 
@@ -47,22 +53,23 @@ shot 1-start
 alive "cold start"
 
 xcrun simctl terminate "$DEVICE" "$ID" || true
-xcrun simctl openurl "$DEVICE" "fella://ios-settings"
-sleep 8
-shot 2-deep-link
-alive "deep link"
-
-xcrun simctl terminate "$DEVICE" "$ID" || true
 xcrun simctl spawn "$DEVICE" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
 xcrun simctl spawn "$DEVICE" notifyutil -p com.apple.BiometricKit.enrollmentChanged
 xcrun simctl spawn "$DEVICE" defaults write "$ID" fella.faceIDLock -bool true
 xcrun simctl launch "$DEVICE" "$ID"
 sleep 8
-shot 3-locked
+shot 2-locked
 alive "locked start"
 xcrun simctl spawn "$DEVICE" notifyutil -p com.apple.BiometricKit_Sim.pearl.match
 sleep 5
-shot 4-after-face
+shot 3-after-face
 alive "unlock"
+
+xcrun simctl terminate "$DEVICE" "$ID" || true
+xcrun simctl spawn "$DEVICE" defaults delete "$ID" fella.faceIDLock
+xcrun simctl openurl "$DEVICE" "fella://ios-settings"
+sleep 8
+shot 4-deep-link
+alive "deep link"
 
 exit $failed
