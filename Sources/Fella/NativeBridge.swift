@@ -1,4 +1,3 @@
-import AVFoundation
 import Foundation
 import UIKit
 import UserNotifications
@@ -36,8 +35,8 @@ enum NativeBridge {
         navigator.vibrate = function(pattern) {
           if (Array.isArray(pattern)) {
             post('haptic', { style: 'ring', pattern: pattern });
-          } else {
-            var ms = Number(pattern) || 5;
+          } else if (Number(pattern) > 0) {
+            var ms = Number(pattern);
             post('haptic', { style: ms >= 8 ? 'medium' : 'light', duration: ms });
           }
           return true;
@@ -57,40 +56,13 @@ enum NativeBridge {
         };
       } catch (_) {}
 
-      // 4. Keep audio session & screen awake state synced when Fella starts/ends voice calls.
-      try {
-        var origGetUserMedia = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
-          ? navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
-          : null;
-        if (origGetUserMedia) {
-          navigator.mediaDevices.getUserMedia = function(constraints) {
-            if (constraints && constraints.audio) {
-              post('callAudio', { active: true });
-            }
-            return origGetUserMedia(constraints).then(function(stream) {
-              if (constraints && constraints.audio && stream && stream.getAudioTracks) {
-                stream.getAudioTracks().forEach(function(track) {
-                  var origStop = track.stop.bind(track);
-                  track.stop = function() {
-                    post('callAudio', { active: false });
-                    return origStop();
-                  };
-                  track.addEventListener('ended', function() {
-                    post('callAudio', { active: false });
-                  });
-                });
-              }
-              return stream;
-            }).catch(function(err) {
-              post('callAudio', { active: false });
-              throw err;
-            });
-          };
-        }
-      } catch (_) {}
+      // 4. Passkeys need an Associated Domains entitlement, which free Apple IDs can't have.
+      //    Without this the sign-in page leads with a Face ID button that always fails.
+      try { delete window.PublicKeyCredential; } catch (_) {}
     })();
     """
 
+    @MainActor
     static func makeUserScript() -> WKUserScript {
         WKUserScript(
             source: userScriptSource,
@@ -105,7 +77,7 @@ final class NativeActionExecutor {
     private let lightImpact = UIImpactFeedbackGenerator(style: .light)
     private let mediumImpact = UIImpactFeedbackGenerator(style: .medium)
     private let notificationFeedback = UINotificationFeedbackGenerator()
-    private var requestedBadgePermission = false
+    private var badgeCount = 0
 
     func handle(message: [String: Any], settings: AppSettings) {
         guard let type = message["type"] as? String else { return }
@@ -127,42 +99,21 @@ final class NativeActionExecutor {
             let count = message["count"] as? Int ?? 0
             updateBadgeCount(count)
 
-        case "callAudio":
-            let active = message["active"] as? Bool ?? false
-            configureAudioSession(active: active, keepAwake: settings.keepAwakeDuringCalls)
-
         default:
             break
         }
     }
 
     private func updateBadgeCount(_ count: Int) {
+        badgeCount = max(0, count)
         Task {
             let center = UNUserNotificationCenter.current()
-            if !requestedBadgePermission && count > 0 {
-                requestedBadgePermission = true
+            if badgeCount > 0 {
+                // iOS only ever asks once; later calls return the existing answer.
                 _ = try? await center.requestAuthorization(options: [.badge])
             }
-            try? await center.setBadgeCount(max(0, count))
-        }
-    }
-
-    private func configureAudioSession(active: Bool, keepAwake: Bool) {
-        UIApplication.shared.isIdleTimerDisabled = active && keepAwake
-        let session = AVAudioSession.sharedInstance()
-        do {
-            if active {
-                try session.setCategory(
-                    .playAndRecord,
-                    mode: .voiceChat,
-                    options: [.defaultToSpeaker, .allowBluetooth]
-                )
-                try session.setActive(true)
-            } else {
-                try session.setActive(false, options: .notifyOthersOnDeactivation)
-            }
-        } catch {
-            // Keep going gracefully if WebKit already owns the session.
+            // Read again: the count may have changed while the question was on screen.
+            try? await center.setBadgeCount(badgeCount)
         }
     }
 }

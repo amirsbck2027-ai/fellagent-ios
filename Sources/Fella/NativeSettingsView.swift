@@ -21,16 +21,12 @@ struct NativeSettingsView: View {
                         .autocorrectionDisabled()
 
                     Button("Save & Reload") {
-                        let cleaned = draftURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if let url = URL(string: cleaned),
-                           let scheme = url.scheme?.lowercased(),
-                           (scheme == "https" || scheme == "http"),
-                           url.host != nil {
-                            settings.serverURLString = cleaned
-                            webModel.load(url: settings.baseURL, force: true)
+                        if let url = AppSettings.serverURL(from: draftURL) {
+                            settings.serverURLString = url.absoluteString
+                            webModel.load(url: url)
                             dismiss()
                         } else {
-                            statusBanner = "Enter a valid http:// or https:// URL."
+                            statusBanner = "Enter a valid https:// address."
                         }
                     }
 
@@ -38,17 +34,17 @@ struct NativeSettingsView: View {
                         Button("Reset to Default URL") {
                             settings.resetServerURL()
                             draftURL = settings.serverURLString
-                            webModel.load(url: settings.baseURL, force: true)
+                            webModel.load(url: settings.baseURL)
                         }
                     }
                 } header: {
                     Text("Fella Server")
                 } footer: {
-                    Text("Points directly to your live Fella Cloudflare Worker. Your existing web code stays untouched.")
+                    Text("Points directly to your live Fella Cloudflare Worker. Haptics and the icon badge only work with the default address.")
                 }
 
                 Section {
-                    Toggle("Require \(lockManager.biometryDisplayName) on Open", isOn: $settings.faceIDLockEnabled)
+                    Toggle("Require \(lockManager.biometryDisplayName) on Open", isOn: lockBinding)
                     Toggle("Native Haptic Feedback", isOn: $settings.hapticsEnabled)
                     Toggle("Keep Screen Awake on Calls", isOn: $settings.keepAwakeDuringCalls)
                     Toggle("Shake Phone for iOS Settings", isOn: $settings.shakeForSettingsEnabled)
@@ -83,7 +79,7 @@ struct NativeSettingsView: View {
                 } header: {
                     Text("About")
                 } footer: {
-                    Text("Installed via SideStore / xtool. Set up a Shortcuts Automation to auto-refresh SideStore every few days so Fella stays active without a computer.")
+                    Text("Signed with a free Apple ID for 7 days at a time. Keep SideStore refreshing so Fella keeps opening.")
                 }
 
                 if let statusBanner {
@@ -119,6 +115,22 @@ struct NativeSettingsView: View {
                 Button("Cancel", role: .cancel) {}
             }
         }
+    }
+
+    /// Switching the lock either way needs the owner, and it can't be switched on without a passcode.
+    private var lockBinding: Binding<Bool> {
+        Binding(
+            get: { settings.faceIDLockEnabled },
+            set: { on in
+                Task {
+                    if await lockManager.confirmOwner() {
+                        settings.faceIDLockEnabled = on
+                    } else {
+                        statusBanner = lockManager.errorMessage
+                    }
+                }
+            }
+        )
     }
 
     private var appVersion: String {

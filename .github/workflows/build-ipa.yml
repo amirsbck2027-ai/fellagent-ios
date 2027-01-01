@@ -2,24 +2,28 @@ name: Build Fella IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, native-hardening]
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build-ipa:
+  ipa:
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Show Xcode & Swift versions
+      - name: Number this version
+        # SideStore offers an update only when the version goes up.
         run: |
-          xcodebuild -version
-          swift --version
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.1.$GITHUB_RUN_NUMBER" -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" Info.plist
 
       - name: Install xtool
         run: brew install xtool-org/tap/xtool
@@ -27,26 +31,56 @@ jobs:
       - name: Build unsigned release IPA
         run: |
           xtool dev build -c release --ipa
-          ls -lh xtool/Fella.ipa
-          unzip -l xtool/Fella.ipa | head -40
+          unzip -l xtool/Fella.ipa
+          python3 .github/scripts/source.py xtool/Fella.ipa xtool/apps.json
+          cat xtool/apps.json
 
-      - name: Upload Fella.ipa artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Fella-ipa
-          path: xtool/Fella.ipa
-          retention-days: 90
+          path: |
+            xtool/Fella.ipa
+            xtool/apps.json
 
-      - name: Publish Fella.ipa to latest GitHub Release
-        if: github.ref == 'refs/heads/main'
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Start a simulator
+        run: bash .github/scripts/smoke.sh boot
+
+      - name: Install xtool
+        run: brew install xtool-org/tap/xtool
+
+      - name: Build for the simulator
+        run: xtool dev build --triple arm64-apple-ios-simulator
+
+      - name: Run it
+        run: bash .github/scripts/smoke.sh
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+
+  release:
+    needs: [ipa, smoke]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: Fella-ipa
+
+      - name: Publish to the latest release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          TAG="latest"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" xtool/Fella.ipa --clobber
-          else
-            gh release create "$TAG" xtool/Fella.ipa \
-              --title "Fella for iOS (SideStore / xtool)" \
-              --notes "Unsigned iOS build of Fella for SideStore / AltStore / Sideloadly. Download \`Fella.ipa\` directly on your iPhone and open it in SideStore."
-          fi
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Fella for iOS" --notes "Unsigned build for SideStore."
+          gh release upload latest Fella.ipa apps.json --clobber
