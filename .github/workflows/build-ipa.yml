@@ -1,0 +1,52 @@
+name: Build Fella IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Install xtool
+        run: brew install xtool-org/tap/xtool
+
+      - name: Build unsigned release IPA
+        run: |
+          xtool dev build -c release --ipa
+          ls -lh xtool/Fella.ipa
+          unzip -l xtool/Fella.ipa | head -40
+
+      - name: Upload Fella.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fella-ipa
+          path: xtool/Fella.ipa
+          retention-days: 90
+
+      - name: Publish Fella.ipa to latest GitHub Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" xtool/Fella.ipa --clobber
+          else
+            gh release create "$TAG" xtool/Fella.ipa \
+              --title "Fella for iOS (SideStore / xtool)" \
+              --notes "Unsigned iOS build of Fella for SideStore / AltStore / Sideloadly. Download \`Fella.ipa\` directly on your iPhone and open it in SideStore."
+          fi

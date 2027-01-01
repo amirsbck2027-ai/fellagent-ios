@@ -1,0 +1,4 @@
+version: 1
+bundleID: ai.amirsbck.fella
+infoPath: Info.plist
+iconPath: Resources/AppIcon.png
